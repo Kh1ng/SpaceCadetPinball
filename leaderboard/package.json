@@ -2,7 +2,8 @@
   "name": "space-cadet-leaderboard",
   "version": "1.0.0",
   "scripts": {
-    "start": "bun run server.ts"
+    "start": "bun run server.ts",
+    "test": "bun test"
   },
   "dependencies": {
     "hono": "^4.4.0"

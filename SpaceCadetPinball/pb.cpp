@@ -5,6 +5,7 @@
 #include "control.h"
 #include "fullscrn.h"
 #include "high_score.h"
+#include "leaderboard.h"
 #include "proj.h"
 #include "render.h"
 #include "loader.h"
@@ -259,6 +260,8 @@ void pb::toggle_demo()
 void pb::replay_level(bool demoMode)
 {
 	demo_mode = demoMode;
+	if (!demoMode)
+		leaderboard::start_session();
 	mode_change(GameModes::InGame);
 	if (options::Options.Music)
 		midi::music_play();

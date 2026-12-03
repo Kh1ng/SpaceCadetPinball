@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package.json bun.lockb* ./
 RUN bun install --frozen-lockfile 2>/dev/null || bun install
 
-COPY server.ts ./
+COPY server.ts db.ts admin.ts ./
 
 RUN mkdir -p /data
 

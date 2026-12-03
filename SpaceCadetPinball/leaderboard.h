@@ -13,7 +13,10 @@ struct LeaderboardEntry
 class leaderboard
 {
 public:
-	// Fire-and-forget: submit score on a background thread
+	// Ask the server for a game session; call when a real (non-demo) game starts
+	static void start_session();
+
+	// Fire-and-forget: submit score, spending the current game session
 	static void submit(const std::string& name, int score);
 
 	// Fetch top 25; calls callback on the calling thread next render via poll()
@@ -29,5 +32,4 @@ public:
 
 	// API base URL — set at startup (can be overridden via env var PINBALL_LEADERBOARD_URL)
 	static std::string ApiUrl;
-	static std::string Secret;
 };

@@ -7,11 +7,16 @@ services:
     volumes:
       - leaderboard_data:/data
     environment:
-      - LEADERBOARD_SECRET=${LEADERBOARD_SECRET}
+      - LEADERBOARD_SECRET=${LEADERBOARD_SECRET:-}
       - JWT_SECRET=${JWT_SECRET}
       - ALLOWED_ORIGIN=${ALLOWED_ORIGIN:-https://pinball.coltonspurgin.tech}
       - DB_PATH=/data/leaderboard.db
       - PORT=3456
+      - SCORE_CHECK_MODE=${SCORE_CHECK_MODE:-log}
+      - MAX_POINTS_PER_SEC=${MAX_POINTS_PER_SEC:-20000}
+      - SCORE_GRACE=${SCORE_GRACE:-1000000}
+      - MIN_ELAPSED_SEC=${MIN_ELAPSED_SEC:-10}
+      - ALLOW_LEGACY_HMAC=${ALLOW_LEGACY_HMAC:-0}
 
 volumes:
   leaderboard_data:
