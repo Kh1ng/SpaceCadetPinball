@@ -14,15 +14,11 @@
 #ifndef LEADERBOARD_API_URL
 #define LEADERBOARD_API_URL "https://pinball-api.coltonspurgin.tech"
 #endif
-#ifndef LEADERBOARD_SECRET
-#define LEADERBOARD_SECRET ""
-#endif
 
 bool leaderboard::IsFetching = false;
 bool leaderboard::FetchFailed = false;
 std::vector<LeaderboardEntry> leaderboard::Entries;
 std::string leaderboard::ApiUrl = LEADERBOARD_API_URL;
-std::string leaderboard::Secret = LEADERBOARD_SECRET;
 
 // ---------------------------------------------------------------------------
 // Shared result queue (written from background, read on main thread via poll)
@@ -128,29 +124,46 @@ void leaderboard::fetch_async()
 	emscripten_fetch(&attr, url.c_str());
 }
 
-void leaderboard::submit(const std::string& /*name_unused*/, int score)
+void leaderboard::start_session()
 {
-	if (ApiUrl.empty() || Secret.empty()) return;
-	long long ts = static_cast<long long>(std::time(nullptr));
+	if (ApiUrl.empty()) return;
 
-	// Use the logged-in username and JWT token stored in JS globals
-	// (_pinballUser and _pinballToken set by the auth screen in emscripten_shell.html)
-	char script[1536];
+	// Session id lives in window._pinballSession until submit() spends it.
+	// Skipped when not logged in (_pinballToken set by emscripten_shell.html).
+	char script[768];
 	snprintf(script, sizeof script,
 		"(function(){"
-		"var url='%s/scores',sec='%s',sc=%d,ts=%lld;"
-		"var nm=window._pinballUser||'',tok=window._pinballToken||'';"
-		"if(!nm||!tok){console.warn('Leaderboard: not logged in');return;}"
-		"var msg=nm+'|'+sc+'|'+ts,enc=new TextEncoder();"
-		"crypto.subtle.importKey('raw',enc.encode(sec),{name:'HMAC',hash:'SHA-256'},false,['sign'])"
-		".then(function(k){return crypto.subtle.sign('HMAC',k,enc.encode(msg));})"
-		".then(function(sig){"
-		"var hex=Array.from(new Uint8Array(sig)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');"
+		"window._pinballSession=null;"
+		"var tok=window._pinballToken||'';"
+		"if(!tok)return;"
+		"fetch('%s/session',{method:'POST',headers:{'Authorization':'Bearer '+tok}})"
+		".then(function(r){return r.ok?r.json():null;})"
+		".then(function(j){if(j&&j.session_id)window._pinballSession=j.session_id;})"
+		".catch(function(e){console.warn('Leaderboard session:',e);});"
+		"})();",
+		ApiUrl.c_str());
+
+	emscripten_run_script(script);
+}
+
+void leaderboard::submit(const std::string& /*name_unused*/, int score)
+{
+	if (ApiUrl.empty()) return;
+
+	// Use the JWT token and game session stored in JS globals
+	char script[1024];
+	snprintf(script, sizeof script,
+		"(function(){"
+		"var url='%s/scores',sc=%d;"
+		"var tok=window._pinballToken||'',sid=window._pinballSession||'';"
+		"if(!tok){console.warn('Leaderboard: not logged in');return;}"
+		"if(!sid){console.warn('Leaderboard: no game session');return;}"
+		"window._pinballSession=null;"
 		"fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},"
-		"body:JSON.stringify({score:sc,timestamp:ts,hmac:hex})});})"
+		"body:JSON.stringify({score:sc,session_id:sid})})"
 		".catch(function(e){console.warn('Leaderboard submit:',e);});"
 		"})();",
-		ApiUrl.c_str(), Secret.c_str(), score, ts);
+		ApiUrl.c_str(), score);
 
 	emscripten_run_script(script);
 }
@@ -163,37 +176,11 @@ void leaderboard::submit(const std::string& /*name_unused*/, int score)
 #include <curl/curl.h>
 #include <thread>
 
-#ifdef __APPLE__
-#  include <CommonCrypto/CommonHMAC.h>
-#else
-#  include <openssl/hmac.h>
-#  include <openssl/evp.h>
-#endif
-
 static size_t write_cb(char* ptr, size_t size, size_t nmemb, void* userdata)
 {
 	auto* buf = static_cast<std::string*>(userdata);
 	buf->append(ptr, size * nmemb);
 	return size * nmemb;
-}
-
-static std::string hmac_sha256_hex(const std::string& key, const std::string& msg)
-{
-	unsigned char digest[32];
-#ifdef __APPLE__
-	CCHmac(kCCHmacAlgSHA256, key.data(), key.size(), msg.data(), msg.size(), digest);
-	unsigned int dlen = 32;
-#else
-	unsigned int dlen = 0;
-	HMAC(EVP_sha256(),
-		key.data(), static_cast<int>(key.size()),
-		reinterpret_cast<const unsigned char*>(msg.data()), static_cast<int>(msg.size()),
-		digest, &dlen);
-#endif
-	std::ostringstream ss;
-	for (unsigned int i = 0; i < dlen; i++)
-		ss << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(digest[i]);
-	return ss.str();
 }
 
 void leaderboard::fetch_async()
@@ -225,35 +212,14 @@ void leaderboard::fetch_async()
 	}).detach();
 }
 
-void leaderboard::submit(const std::string& name, int score)
+// Score submission needs the browser login (JWT) and a game session; the
+// native build has neither, so it only reads the leaderboard.
+void leaderboard::start_session()
 {
-	if (ApiUrl.empty() || Secret.empty()) return;
-	std::string url    = ApiUrl + "/scores";
-	std::string secret = Secret;
-	long long ts = static_cast<long long>(std::time(nullptr));
-	std::thread([url, secret, name, score, ts]() {
-		std::string msg = name + "|" + std::to_string(score) + "|" + std::to_string(ts);
-		std::string sig = hmac_sha256_hex(secret, msg);
-		std::string safe_name;
-		for (char c : name) { if (c == '"' || c == '\\') safe_name += '\\'; safe_name += c; }
-		char json[512];
-		snprintf(json, sizeof json,
-			"{\"name\":\"%s\",\"score\":%d,\"timestamp\":%lld,\"hmac\":\"%s\"}",
-			safe_name.c_str(), score, ts, sig.c_str());
-		CURL* curl = curl_easy_init();
-		if (!curl) return;
-		struct curl_slist* headers = nullptr;
-		headers = curl_slist_append(headers, "Content-Type: application/json");
-		curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, json);
-		curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-		curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
-		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION,
-			+[](char*, size_t s, size_t n, void*) -> size_t { return s * n; });
-		curl_easy_perform(curl);
-		curl_slist_free_all(headers);
-		curl_easy_cleanup(curl);
-	}).detach();
+}
+
+void leaderboard::submit(const std::string& /*name*/, int /*score*/)
+{
 }
 
 #endif // __EMSCRIPTEN__

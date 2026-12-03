@@ -29,13 +29,9 @@ if(APPLE)
     list(APPEND SDL2_MIXER_PATH "${CMAKE_CURRENT_LIST_DIR}/Libs")
 endif()
 
-# Bake leaderboard URL and HMAC secret into the binary at build time.
+# Bake leaderboard URL into the binary at build time.
 set(LEADERBOARD_API_URL "https://pinball-api.coltonspurgin.tech" CACHE STRING "Base URL of the leaderboard API")
-set(LEADERBOARD_SECRET  "" CACHE STRING "HMAC-SHA256 shared secret")
 add_compile_definitions(LEADERBOARD_API_URL="${LEADERBOARD_API_URL}")
-if(LEADERBOARD_SECRET)
-    add_compile_definitions(LEADERBOARD_SECRET="${LEADERBOARD_SECRET}")
-endif()
 
 # SDL2main is not needed
 set(SDL2_BUILDING_LIBRARY ON)

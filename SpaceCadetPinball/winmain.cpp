@@ -63,11 +63,9 @@ int winmain::WinMain(LPCSTR lpCmdLine)
 {
 	std::set_new_handler(memalloc_failure);
 
-	// Allow env-var overrides for leaderboard URL and secret
+	// Allow env-var override for leaderboard URL
 	if (const char* url = std::getenv("PINBALL_LEADERBOARD_URL"))
 		leaderboard::ApiUrl = url;
-	if (const char* sec = std::getenv("PINBALL_LEADERBOARD_SECRET"))
-		leaderboard::Secret = sec;
 #ifndef __EMSCRIPTEN__
 	curl_global_init(CURL_GLOBAL_DEFAULT);
 #endif
